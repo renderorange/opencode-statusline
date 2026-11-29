@@ -360,6 +360,82 @@ is(
     'with kmcp absent from PATH the line is unchanged'
 );
 
+# Compact layout: at or below max_columns the "compact" block overrides the full layout,
+# and only when the terminal width is known
+sub compact_layout {
+    my ( $sections, $compact ) = @_;
+
+    return test_config(
+        {   sections  => [ 'dir', 'context' ],
+            separator => ' ',
+            labels    => { dir => '', context => '' },
+            context   => { tokens => 1 },
+            compact   => { max_columns => 100, sections => $sections, %{ $compact // {} } },
+        }
+    );
+}
+
+sub wide_payload {
+    my ($columns) = @_;
+
+    return payload(
+        {   workspace      => { current_dir => $dir },
+            terminal       => { columns => $columns },
+            context_window => { used_percentage => 12, used_tokens => 163_000, limit_tokens => 1_000_000 },
+        }
+    );
+}
+
+is(
+    run_formatter( wide_payload(80), compact_layout( ['context'], { context => { tokens => 0 } } ) ),
+    "12%\n",
+    'at or below max_columns the compact sections replace the full ones'
+);
+
+is(
+    run_formatter( wide_payload(100), compact_layout( ['context'], { context => { tokens => 0 } } ) ),
+    "12%\n",
+    'max_columns is inclusive, so exactly that width is compact'
+);
+
+is(
+    run_formatter( wide_payload(101), compact_layout( ['context'], { context => { tokens => 0 } } ) ),
+    "~/project 12%${MUTED} 163k/1M${PLAIN}\n",
+    'above max_columns the full layout is drawn'
+);
+
+is(
+    run_formatter( payload( { workspace => { current_dir => $dir }, context_window => { used_percentage => 12 } } ), compact_layout( ['context'], {} ) ),
+    "~/project 12%\n",
+    'without a terminal width the full layout is kept'
+);
+
+is(
+    run_formatter(
+        payload( { workspace => { current_dir => $dir }, terminal => { columns => 80 }, context_window => { used_percentage => 12 } } ),
+        test_config(
+            {   sections => ['dir'],
+                labels   => { dir => '', context => 'ctx:' },
+                compact  => { max_columns => 100, sections => ['context'] },
+            }
+        )
+    ),
+    "ctx:12%\n",
+    'compact inherits labels it does not override'
+);
+
+like(
+    run_formatter( wide_payload(80), '{"compact": {"nope": 1}}' ),
+    qr/^opencode-statusline: .*unknown setting "nope" in "compact"/,
+    'an unknown setting in compact is reported in place of the line'
+);
+
+like(
+    run_formatter( wide_payload(80), '{"compact": {"max_columns": 0}}' ),
+    qr/^opencode-statusline: .*"max_columns" in "compact"/,
+    'max_columns must be a positive number of columns'
+);
+
 # Config errors replace the line rather than breaking the TUI
 like(
     run_formatter( payload( { workspace => { current_dir => $dir } } ), '{"nope": 1}' ),

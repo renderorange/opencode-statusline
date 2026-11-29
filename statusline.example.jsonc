@@ -96,6 +96,18 @@
     /* Add the token counts after the percent: 16% 163k/1M */
     "context": { "tokens": 1 },
 
+    /*
+      Narrow terminals: at or below 100 columns, keep the folder, the branch and the percent,
+      and drop the token counts, the session time and the kmcp tail.  This is the
+      tmux-status-right arrangement: one cut-off, the full line above it, the smaller one
+      below.  Anything left out is inherited, so "muted" and "colors" still apply.
+    */
+    "compact": {
+        "max_columns": 100,
+        "sections": ["dir", "git", "context"],
+        "context": { "tokens": 0 }
+    },
+
     /* Sections drawn in the muted color: the time, so only the percent stands out */
     "muted": ["time"],
 

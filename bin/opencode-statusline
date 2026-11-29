@@ -32,6 +32,9 @@ my $GIT_TIMEOUT = 1;
 # Seconds a command from the config gets to finish, when it sets no timeout of its own
 my $COMMAND_TIMEOUT = 1;
 
+# The width at or below which "compact" takes over, when it sets no "max_columns"
+my $COMPACT_COLUMNS = 100;
+
 # Bytes of output to keep from git or a command; anything after this is read and thrown away
 my $OUTPUT_LIMIT = 4096;
 
@@ -99,6 +102,7 @@ sub default_config {
         muted    => [],
         git      => { format => '(%s)', env => {} },
         commands => {},
+        compact  => {},
         colors   => {},
     };
 }
@@ -118,10 +122,13 @@ if ( !$loaded ) {
     exit;
 }
 
+my $columns  = number( dig( $input, qw(terminal columns) ) );
+my $relevant = settings_for_columns( $settings, $columns );
+
 my $line = render_items(
-    {   items     => $settings->{sections},
-        separator => $settings->{separator},
-        context   => { input => $input, raw_input => $raw_input, config => $settings, dir => $dir },
+    {   items     => $relevant->{sections},
+        separator => $relevant->{separator},
+        context   => { input => $input, raw_input => $raw_input, config => $relevant, dir => $dir },
     }
 );
 
@@ -238,14 +245,9 @@ sub load_config {
         if ( !exists $config->{$key} ) {
             Carp::confess("$name: unknown setting \"$key\"");
         }
-
-        if ( ref $config->{$key} eq 'HASH' && ref $user->{$key} eq 'HASH' ) {
-            $config->{$key} = { %{ $config->{$key} }, %{ $user->{$key} } };
-        }
-        else {
-            $config->{$key} = $user->{$key};
-        }
     }
+
+    $config = merge_config( $config, $user );
 
     my $error = check_config($config);
 
@@ -254,6 +256,56 @@ sub load_config {
     }
 
     return $config;
+}
+
+# Lays a partial config over a full one: objects are merged a key at a time, everything
+# else replaces.  The user's config and the "compact" block both go through this, so an
+# override that leaves "labels" or "context" alone inherits them.
+sub merge_config {
+    my ( $config, $user ) = @_;
+
+    my %merged = %{$config};
+
+    for my $key ( sort keys %{$user} ) {
+        if ( ref $config->{$key} eq 'HASH' && ref $user->{$key} eq 'HASH' ) {
+            $merged{$key} = { %{ $config->{$key} }, %{ $user->{$key} } };
+        }
+        else {
+            $merged{$key} = $user->{$key};
+        }
+    }
+
+    return \%merged;
+}
+
+# The config to draw with at a given terminal width.  Width unknown means the full
+# layout: a statusline that guesses would hide fields for no reason.
+sub settings_for_columns {
+    my ( $config, $width ) = @_;
+
+    my $compact = $config->{compact};
+
+    if ( ref $compact ne 'HASH' ) {
+        return $config;
+    }
+
+    my $limit = number( $compact->{max_columns} );
+
+    if ( !defined $limit ) {
+        $limit = $COMPACT_COLUMNS;
+    }
+
+    if ( !defined $width || $width > $limit ) {
+        return $config;
+    }
+
+    my $overrides = { %{$compact} };
+    delete $overrides->{max_columns};
+
+    my $merged = merge_config( $config, $overrides );
+    $merged->{compact} = {};
+
+    return $merged;
 }
 
 # Returns a description of the first problem found, or nothing if the config is usable
@@ -338,7 +390,51 @@ sub check_config {
         }
     }
 
-    return;
+    return check_compact($config);
+}
+
+# The "compact" block: the settings used at or below "max_columns" columns.  Every key
+# other than "max_columns" overrides the setting of the same name, so the whole block is
+# validated as a config with those overrides laid over this one.
+sub check_compact {
+    my ($config) = @_;
+
+    my $compact = $config->{compact};
+
+    if ( ref $compact ne 'HASH' ) {
+        return '"compact" should be an object, like {"max_columns": 100, "sections": ["dir", "context"]}';
+    }
+
+    if ( exists $compact->{max_columns} && !( defined number( $compact->{max_columns} ) && $compact->{max_columns} > 0 ) ) {
+        return '"max_columns" in "compact" should be a number of columns above 0, like 100';
+    }
+
+    my $overrides = {};
+
+    for my $key ( sort keys %{$compact} ) {
+        if ( $key eq 'max_columns' ) {
+            next;
+        }
+
+        if ( $key eq 'compact' ) {
+            return '"compact" cannot be set inside "compact"';
+        }
+
+        if ( !exists $config->{$key} ) {
+            return "unknown setting \"$key\" in \"compact\"";
+        }
+
+        $overrides->{$key} = $compact->{$key};
+    }
+
+    if ( !keys %{$overrides} ) {
+        return;
+    }
+
+    my $merged = merge_config( $config, $overrides );
+    $merged->{compact} = {};
+
+    return check_config($merged);
 }
 
 sub check_commands {

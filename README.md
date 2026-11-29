@@ -155,6 +155,32 @@ A group can dim its separators too, so the whole tail reads as one block:
 `muted_separator` affects only the text *between* the group's sections, not the sections
 themselves, and not a group's `before`/`after`.
 
+### Smaller screens
+
+`compact` draws a simpler line when the terminal is narrow. It takes any setting from the
+list below, plus `max_columns` (default 100), and those settings are laid over the rest at or
+below that width. Anything left out is inherited, so this only has to name what changes:
+
+```jsonc
+"compact": {
+  "max_columns": 100,
+  "sections": ["dir", "git", "context"],
+  "context": { "tokens": 0 }
+}
+```
+
+Above 100 columns the full layout is drawn; at 100 or below, the folder, branch and percent
+are drawn without the token counts, session time or the kmcp tail:
+
+```
+~/git/renderorange/opencode-statusline (main *) 12%
+```
+
+The width comes from the plugin, which reads it from OpenTUI's renderer on every redraw, so
+a resize takes effect within a second. When the width is unknown — a hand-run formatter, the
+plugin talking to something without a renderer — the full layout is kept rather than guessed.
+Like `tmux-status-right`, the cut-off is one place, not a set of independent rules.
+
 ### kmcp: when knowledge-mcp is behind
 
 A stale MCP server announces itself: when the installed `knowledge-mcp` binary is behind
@@ -209,6 +235,7 @@ key | what it is
 `git.script` | path to git's prompt helper, when it is not in a standard location
 `git.env` | object of extra environment variables for the prompt helper, e.g. `GIT_PS1_SHOWUNTRACKEDFILES`
 `commands` | object of section name to `{"run": "<shell command>", "timeout": <seconds>}`; the command gets the session JSON on STDIN and its first output line is the section
+`compact` | settings laid over the rest at or below `max_columns` (default 100), e.g. `{"max_columns": 100, "sections": ["dir", "git", "context"]}`
 `colors` | object of section name to a colour or a list of colours with `at` thresholds
 
 A colour is `{"color": "#rrggbb"}` and may add `at` (a number) to apply only from that value
@@ -229,6 +256,7 @@ The JSON this accepts is:
 key | meaning
 --- | ---
 `workspace.current_dir`, or top-level `cwd` | folder, for `dir` and the git lookup
+`terminal.columns` | terminal width, for `compact`; unknown keeps the full layout
 `model.display_name` | model, provider included by the plugin as `Name (Provider)`
 `context_window.used_percentage` | percent, from the last assistant message's tokens
 `context_window.used_tokens` / `limit_tokens` | the counts shown after the percent by `context.tokens`

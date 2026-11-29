@@ -147,6 +147,20 @@ export default Plugin.define({
 
     const location = context.location ?? context.data.location.default()
 
+    /**
+     * The terminal width in columns, for the formatter's compact layout.
+     *
+     * The renderer knows the real size — including a session whose output is not stdout —
+     * so it is asked first; stdout is only a fallback.  Undefined means "unknown", and the
+     * formatter keeps its full layout rather than guessing.
+     */
+    const terminalColumns = (): number | undefined => {
+      const renderer: any = context.renderer
+      const candidates = [renderer?.terminalWidth, renderer?.width, process.stdout.columns]
+
+      return candidates.find((value) => typeof value === "number" && Number.isFinite(value) && value > 0)
+    }
+
     /** Runs a program, optionally feeding it input, and keeps the start of what it prints. */
     const capture = (command: string, args: string[], options: { cwd?: string; input?: string; timeoutMs: number; env?: Record<string, string> }): Promise<Result> =>
       new Promise((resolve) => {
@@ -373,6 +387,7 @@ export default Plugin.define({
 
         const input = JSON.stringify({
           workspace: { current_dir: location.directory },
+          terminal: { columns: terminalColumns() },
           model: { display_name: displayName },
           thinking: session?.model?.variant,
           context_window: {
